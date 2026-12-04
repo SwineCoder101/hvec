@@ -268,6 +268,26 @@ the tool. Papers are linked by key into the [references]({{ "/references/" | rel
 : A question set with known correct answers, used to score answer correctness. BEIR
   ([thakur2021beir]({{ "/references/#thakur2021beir" | relative_url }})) is a likely source.
 
+**Feed**, **segment**
+: A source of live text that arrives one short line at a time: chat messages, or the final lines
+  of a speech-to-text tool. hvec cuts a feed into segments to embed (one line, every N words, or
+  every S seconds) with `hvec bench stream`. A partial line that speech-to-text will still revise
+  is not indexed.
+
+**Time to searchable**
+: For a line of a live feed, the delay from its arriving to a search being able to return it:
+  waiting for its segment to close, waiting behind earlier work, then embedding, encoding and
+  writing it. Reported as percentiles at real time and at faster feed rates.
+
+**Cold start**
+: The period before a trained codec has seen enough data to fit its parameters. On a live feed
+  nothing can be encoded, so nothing is searchable, until the fit; fitting on a similar corpus
+  before the stream starts avoids it.
+
+**Micro-batching**
+: Embedding several closed segments in one call. Cheaper per segment, but each segment waits for
+  the batch to fill; it pays off only when work is queueing.
+
 ## Tooling
 
 **ONNX**, **ONNX Runtime**, **fastembed**
