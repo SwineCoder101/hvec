@@ -1247,3 +1247,107 @@ fn bench_scan_times_paths_and_codecs_and_keeps_f32_exact() {
     assert!(codecs.iter().all(|c| c["ms_per_query"].as_f64().unwrap() >= 0.0));
     assert_eq!(r["bandwidth"].as_array().unwrap().len(), 2);
 }
+
+/// A small two-meeting feed: each line is one utterance.
+fn stream_feed() -> String {
+    let lines = [
+        ("m1", "We should ship the blue remote with rubber buttons."),
+        ("m1", "The battery lasts about two years on the standard cells."),
+        ("m1", "Marketing wants a kinetic charger as an option."),
+        ("m1", "Let us cap the price at twelve euros fifty."),
+        ("m2", "The refund window is thirty days from purchase."),
+        ("m2", "Shipping takes three to five business days."),
+        ("m2", "Express shipping is available at checkout."),
+        ("m2", "Refunds go back to the original payment method."),
+    ];
+    let mut out = String::from("# feed\n");
+    for (i, (stream, text)) in lines.iter().enumerate() {
+        out.push_str(&format!(
+            "{{\"t\": {}, \"id\": \"e{i}\", \"stream\": \"{stream}\", \"text\": \"{text}\"}}\n",
+            i * 3
+        ));
+    }
+    // A partial hypothesis is never indexed.
+    out.push_str("{\"t\": 30, \"id\": \"p\", \"stream\": \"m2\", \"text\": \"refunds go\", \"final\": false}\n");
+    out
+}
+
+#[test]
+fn stream_times_every_codec_and_answers_from_the_stream() {
+    let env = Env::new();
+    let feed = env.write_doc("feed.jsonl", &stream_feed());
+    let questions = env.write_doc(
+        "questions.jsonl",
+        "{\"id\":\"q1\",\"text\":\"refund window thirty days from purchase\",\"t\":12,\"relevant\":[\"e4\"]}\n\
+         {\"id\":\"q2\",\"text\":\"battery lasts two years\",\"t\":3,\"relevant\":[\"e1\"]}\n",
+    );
+    let spec = format!("replay:{}@max", feed.display());
+    let out = env.run(&[
+        "bench",
+        "stream",
+        "--feed",
+        &spec,
+        "--questions",
+        questions.to_str().unwrap(),
+        "--codecs",
+        "f32,int8,binary-centred",
+        "--fit",
+        "first:3",
+        "--refit-every",
+        "4",
+        "--checkpoints",
+        "0.5,1",
+        "--k",
+        "2",
+        "--reload-every",
+        "1",
+        "--json",
+    ]);
+    assert_ok(&out, "bench stream");
+    let v: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("json");
+    assert_eq!(v["events"], 8);
+    assert_eq!(v["partials_skipped"], 1);
+    assert_eq!(v["segments"], 8);
+    let rows = v["codecs"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+
+    let f32 = &rows[0];
+    let last = f32["checkpoints"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["questions"], 2);
+    assert_eq!(last["overlap_at_k"], 1.0, "f32 is its own reference: {last}");
+    assert_eq!(last["hit_at_k"], 1.0, "both answers are in the stream: {last}");
+    assert!(f32["lag_s"]["append"]["1"]["p50"].as_f64().unwrap() >= 0.0);
+    assert!(f32["max_speed"]["append"].as_f64().unwrap() > 0.0);
+
+    // The trained codec holds three segments back, fits, then refits at 4 and 8.
+    let centred = &rows[2];
+    assert_eq!(centred["fit"]["held_segments"], 3);
+    assert_eq!(centred["refits"].as_array().unwrap().len(), 2);
+    assert_eq!(centred["checkpoints"][1]["segments"], 8);
+
+    // Collections are dropped unless --keep is given.
+    let listed = stdout(&env.run(&["collections", "list"]));
+    assert!(!listed.contains("stream-f32"), "{listed}");
+}
+
+#[test]
+fn stream_reads_plain_text_from_stdin() {
+    let env = Env::new();
+    let out = env.run_with_stdin(
+        &[
+            "bench",
+            "stream",
+            "--feed",
+            "stdin",
+            "--codecs",
+            "int8",
+            "--segment",
+            "words:6",
+        ],
+        "the first line\nof a live transcript\nthe tail\n",
+    );
+    assert_ok(&out, "bench stream stdin");
+    let s = stdout(&out);
+    assert!(s.contains("3 events -> 2 segments"), "{s}");
+    assert!(s.contains("int8"), "{s}");
+}
