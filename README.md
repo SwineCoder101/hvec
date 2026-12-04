@@ -516,6 +516,27 @@ fresh memory collection, `ask` steps retrieve from it and answer. The script run
 and every step is a `memory` row with bytes stored, cumulative bytes, retrieval and generation
 latency, tokens and the answer scores, followed by a per-codec summary.
 
+### 11. Stream a live feed: chat or transcript
+
+```sh
+hvec bench stream --feed replay:meeting.feed.jsonl@60 --questions meeting.questions.jsonl \
+  --codecs f32,int8,binary-hamming,pq48 --segment turn --fit first:500
+some-transcriber | hvec bench stream --feed stdin --codecs int8 --segment words:64
+```
+
+A feed is a source of short, timestamped events, one JSON line each (`{"t", "id", "stream",
+"speaker", "text"}`; `"final": false` marks a partial speech-to-text hypothesis, which is never
+indexed). `replay:<file>` plays a recorded feed back at real time (`@1`), faster (`@60`) or all at
+once (`@max`, the default); `stdin` reads a live process, and plain text lines are timed as they
+arrive. The command cuts the feed into segments (`turn`, `words:<n>` or `secs:<s>`), embeds each
+as it closes (`--batch` embeds several together), and streams the vectors into one fresh
+collection per codec, timing encode, write, fit and re-encode. Trained codecs fit on the first
+segments (`--fit first:<n>`, held back until then) or on another feed (`--fit warmup:<file>`), and
+can refit as the stream drifts (`--refit-every`). It reports each event's delay from arriving to
+being searchable at several feed speeds (`--speeds`), the fastest feed each codec keeps up with,
+and, at checkpoints, overlap with the exact f32 top k and whether a segment holding a relevant
+event comes back.
+
 ## Troubleshooting
 
 **macOS: linker error about `MLComputePlan` or `MLOptimizationHints`.** The prebuilt ONNX Runtime
