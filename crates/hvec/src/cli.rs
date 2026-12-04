@@ -163,6 +163,62 @@ pub enum BenchCommand {
     Memory(MemoryArgs),
     /// Time the scan itself: storage paths, codecs and thread counts, against memory bandwidth.
     Scan(ScanArgs),
+    /// Ingest a live feed (chat or transcript) once per codec, timing how long each event takes to become searchable.
+    Stream(StreamArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct StreamArgs {
+    /// Feed to read: `replay:<path>[@<speed>|@max]` or `stdin`.
+    #[arg(long)]
+    pub feed: String,
+    /// JSONL questions for the feed: {"id","text","t","relevant":[event ids]}. Asked at each checkpoint.
+    #[arg(long)]
+    pub questions: Option<PathBuf>,
+    /// Codecs to stream into. Each gets a fresh collection; the embeddings are computed once and shared.
+    #[arg(long, value_delimiter = ',', default_value = "f32,int8,binary")]
+    pub codecs: Vec<String>,
+    /// When a segment closes: `turn`, `words:<n>` or `secs:<s>`.
+    #[arg(long, default_value = "turn")]
+    pub segment: String,
+    /// Segments embedded and stored together (micro-batching).
+    #[arg(long, default_value_t = 1)]
+    pub batch: usize,
+    /// Embedding profile. Defaults to `default_embedder` in config.
+    #[arg(short, long)]
+    pub embedder: Option<String>,
+    /// How trained codecs get parameters: `first:<n>` holds the first n segments back, fits on them, then
+    /// streams; `warmup:<feed.jsonl>` fits on another recorded feed before the stream starts.
+    #[arg(long, default_value = "first:500")]
+    pub fit: String,
+    /// Refit trained codecs every n segments and re-encode every stored code (0: never).
+    #[arg(long, default_value_t = 0)]
+    pub refit_every: usize,
+    /// Most vectors a fit or refit uses, spaced evenly over what has arrived.
+    #[arg(long, default_value_t = 20_000)]
+    pub fit_sample: usize,
+    /// Fractions of the stream's segments at which the questions are asked.
+    #[arg(long, value_delimiter = ',', default_value = "0.25,0.5,0.75,1")]
+    pub checkpoints: Vec<f64>,
+    /// Neighbours per question.
+    #[arg(short, long, default_value_t = 10)]
+    pub k: usize,
+    /// Feed speeds (multiples of real time) at which to report the delay.
+    #[arg(long, value_delimiter = ',', default_value = "1,10,100")]
+    pub speeds: Vec<f64>,
+    /// Time a full reload of the code buffer every n writes: the cost a search paid after every write before
+    /// writes appended to the cached buffer.
+    #[arg(long, default_value_t = 250)]
+    pub reload_every: usize,
+    /// Prefix for the collections this run creates.
+    #[arg(long, default_value = "stream")]
+    pub label: String,
+    /// Keep the collections afterwards.
+    #[arg(long)]
+    pub keep: bool,
+    /// Print the results as JSON instead of tables.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Debug, Args)]

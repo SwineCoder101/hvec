@@ -272,8 +272,10 @@ serving work around it maps onto hvec's codecs, hybrid retrieval and storage:
   hvec has measured only the first. Its own waste is unmeasured. `Store::load_codes` grows its
   buffer without reserving capacity, so the cached buffer can hold up to twice the memory its
   codes need. The buffer and SQLite's page cache can also hold the same codes at once. And
-  `CodeBuffer` is rebuilt on every write, where fixed-size blocks would let agent memory
-  (`bench memory`) append without copying.
+  `CodeBuffer` was rebuilt on every write; writes now append to it (the
+  [realtime-feeds](experiments/2026-12-realtime-feeds/) experiment measured the rebuild at 47 ms
+  for 67,222 f32 vectors, paid by the first search after each write), though a search holding the buffer still forces a copy that
+  fixed-size blocks would avoid.
 - **vLLM as a chat server.** vLLM serves an OpenAI-compatible API, which hvec's `openai` provider
   already speaks (as it does for Ollama), so it could run Experiments 1 and 3 locally without
   spending API credit. Its prefix caching rewards prompts that start the same way: retrieved

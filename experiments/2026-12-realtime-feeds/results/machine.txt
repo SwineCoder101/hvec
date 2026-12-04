@@ -1,0 +1,4 @@
+hvec a256f32+dirty
+Apple M4 Pro
+performance and efficiency cores: 10 4
+memory: 26 GB

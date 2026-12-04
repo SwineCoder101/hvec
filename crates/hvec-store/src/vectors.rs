@@ -147,20 +147,61 @@ impl Store {
     }
 
     /// Insert chunks in one transaction. Returns how many were written.
+    ///
+    /// If the collection's code buffer is cached, the new codes are appended
+    /// to it, so a stream of small writes does not reload the whole
+    /// collection before its next search. Ids are assigned in increasing
+    /// order, so the buffer stays in the id order a fresh load would give.
     pub fn insert_chunks(&mut self, collection: &str, chunks: &[NewChunk]) -> Result<usize> {
         self.require_collection(collection)?;
         let tx = self.conn.transaction()?;
+        let mut ids = Vec::with_capacity(chunks.len());
         {
             let mut stmt = tx.prepare_cached(
                 "INSERT INTO chunks (collection, source, ordinal, text, vector) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
             for c in chunks {
                 stmt.execute(params![collection, c.source, c.ordinal, c.text, c.vector.0])?;
+                ids.push(tx.last_insert_rowid());
             }
         }
         tx.commit()?;
-        self.forget_codes(collection);
+        let mut cache = self.codes.borrow_mut();
+        let Some(buf) = cache.by_collection.get_mut(collection) else {
+            return Ok(chunks.len());
+        };
+        if chunks.iter().any(|c| c.vector.0.len() != buf.code_size()) {
+            // A wrong-sized blob is reported by the next full load, as before.
+            cache.by_collection.remove(collection);
+            return Ok(chunks.len());
+        }
+        // Copies the buffer only if a search still holds the old one.
+        let buf = Arc::make_mut(buf);
+        for (id, c) in ids.into_iter().zip(chunks) {
+            buf.push(id, c.source.clone(), &c.vector.0);
+        }
         Ok(chunks.len())
+    }
+
+    /// Replace every code in a collection and its codec parameters, in one
+    /// transaction: used after a trained codec is refitted. `codes` pairs a
+    /// chunk id with its new code.
+    pub fn rewrite_codes(&mut self, collection: &str, codec_params: &[u8], codes: &[(i64, Vec<u8>)]) -> Result<()> {
+        self.require_collection(collection)?;
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached("UPDATE chunks SET vector = ?1 WHERE id = ?2 AND collection = ?3")?;
+            for (id, code) in codes {
+                stmt.execute(params![code, id, collection])?;
+            }
+            tx.execute(
+                "UPDATE collections SET codec_params = ?1 WHERE name = ?2",
+                params![codec_params, collection],
+            )?;
+        }
+        tx.commit()?;
+        self.forget_codes(collection);
+        Ok(())
     }
 
     /// Drop the cached code buffer for a collection after a write.
@@ -454,6 +495,61 @@ mod tests {
             after,
             store.search_by_rows("docs", &q, 1, &codec, Metric::Cosine).unwrap()
         );
+    }
+
+    #[test]
+    fn writes_append_to_the_cached_buffer_and_match_a_fresh_load() {
+        let (mut store, codec) = store_with_collection();
+        store
+            .insert_chunks("docs", &[chunk(&codec, "a", 0, [1.0, 0.0])])
+            .unwrap();
+        let before = store.codes("docs").unwrap();
+        let held = Arc::clone(&before);
+        drop(before);
+        for i in 1..6u32 {
+            let a = i as f32;
+            store
+                .insert_chunks(
+                    "docs",
+                    &[
+                        chunk(&codec, "s", i, [a.cos(), a.sin()]),
+                        chunk(&codec, "t", i, [a, 1.0]),
+                    ],
+                )
+                .unwrap();
+        }
+        let cached = store.codes("docs").unwrap();
+        assert_eq!(*cached, store.load_codes("docs").unwrap());
+        assert_eq!(cached.len(), 11);
+        // The buffer a search held before the writes is left as it was.
+        assert_eq!(held.len(), 1);
+    }
+
+    #[test]
+    fn rewrite_codes_replaces_codes_and_drops_the_cache() {
+        let (mut store, codec) = store_with_collection();
+        store
+            .insert_chunks(
+                "docs",
+                &[chunk(&codec, "a", 0, [1.0, 0.0]), chunk(&codec, "b", 0, [0.0, 1.0])],
+            )
+            .unwrap();
+        let buf = store.codes("docs").unwrap();
+        let swapped: Vec<(i64, Vec<u8>)> = buf
+            .ids()
+            .iter()
+            .rev()
+            .zip(buf.ids())
+            .map(|(&to, &from)| {
+                (
+                    to,
+                    buf.code(buf.ids().iter().position(|&i| i == from).unwrap()).to_vec(),
+                )
+            })
+            .collect();
+        store.rewrite_codes("docs", &[], &swapped).unwrap();
+        let hit = store.search("docs", &[1.0, 0.0], 1, &codec, Metric::Cosine).unwrap();
+        assert_eq!(hit[0].source, "b");
     }
 
     #[test]

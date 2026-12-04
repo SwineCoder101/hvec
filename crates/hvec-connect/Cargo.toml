@@ -27,6 +27,8 @@ fastembed = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+# Paused time, so the replay pacing test does not sleep.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

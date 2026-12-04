@@ -366,3 +366,29 @@
   year: 2023
   url: https://arxiv.org/abs/2306.05685
   note: Evidence for, and known biases of, using a language model to grade answers. Read before trusting an LLM judge in a benchmark.
+
+# --- Conversation and meeting data ---
+- key: carletta2005ami
+  topic: Evaluation
+  authors: Jean Carletta, Simone Ashby, Sebastien Bourban, Mike Flynn, Mael Guillemot, Thomas Hain, Jaroslav Kadlec, Vasilis Karaiskos, Wessel Kraaij, Melissa Kronenthal, Guillaume Lathoud, Mike Lincoln, Agnes Lisowska, Iain McCowan, Wilfried Post, Dennis Reidsma, Pierre Wellner
+  title: "The AMI Meeting Corpus: A Pre-announcement"
+  venue: Machine Learning for Multimodal Interaction (MLMI), LNCS 3869
+  year: 2005
+  url: https://doi.org/10.1007/11677482_3
+  note: About 100 hours of recorded and transcribed design meetings. The transcripts are the audio-transcript feed in the realtime-feeds experiment.
+- key: zhong2021qmsum
+  topic: Evaluation
+  authors: Ming Zhong, Da Yin, Tao Yu, Ahmad Zaidi, Mutethia Mutuma, Rahul Jha, Ahmed Hassan Awadallah, Asli Celikyilmaz, Yang Liu, Xipeng Qiu, Dragomir Radev
+  title: "QMSum: A New Benchmark for Query-based Multi-domain Meeting Summarization"
+  venue: NAACL
+  year: 2021
+  url: https://arxiv.org/abs/2104.05938
+  note: Queries over AMI meetings with the transcript spans that answer them. Its specific queries are the judged questions for the transcript feed.
+- key: maharana2024locomo
+  topic: Evaluation
+  authors: Adyasha Maharana, Dong-Ho Lee, Sergey Tulyakov, Mohit Bansal, Francesco Barbieri, Yuwei Fang
+  title: Evaluating Very Long-Term Conversational Memory of LLM Agents
+  venue: ACL
+  year: 2024
+  url: https://arxiv.org/abs/2402.17753
+  note: LoCoMo, very long two-person chats with questions that name the turns holding the answer. The chat feed in the realtime-feeds experiment.

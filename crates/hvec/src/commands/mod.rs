@@ -8,6 +8,7 @@ pub mod query;
 pub mod questions;
 pub mod scan;
 pub mod shell;
+pub mod stream;
 
 /// Shared retrieve-then-answer step used by `query` and `chat`.
 pub mod rag {

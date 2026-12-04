@@ -6,6 +6,7 @@
 pub mod anthropic;
 pub mod config;
 pub mod error;
+pub mod feed;
 pub mod hash;
 #[cfg(feature = "local")]
 pub mod local;
